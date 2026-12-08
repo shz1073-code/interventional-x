@@ -20,7 +20,7 @@ jobs:
       - name: Install pure-CPU dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install numpy Pillow pytest
+          python -m pip install numpy Pillow pytest opencv-python-headless
       - name: Static style gate (<=100 cols, 0 semicolons, full type annotations)
         run: python scripts/check_ix_style.py
       - name: Benchmark leakage lint (CN/EN n-gram & case-ID contamination)

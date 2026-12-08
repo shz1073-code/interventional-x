@@ -168,7 +168,7 @@ class Application:
                 if event.state != 'running':
                     return
             latest = self.store.events(body['turn_id'])
-            if latest and latest[-1].state != 'running':
+            if latest and latest[-1].state != 'running' and latest[-1].revision <= after:
                 return
             with self.changed:
                 self.changed.wait(0.1)
