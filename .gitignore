@@ -5,10 +5,10 @@ __pycache__/
 .mypy_cache/
 dist/
 build/
-outputs/
-cache/
-data/
-models/
+/outputs/
+/cache/
+/data/
+/models/
 *.safetensors
 *.pt
 *.pth
