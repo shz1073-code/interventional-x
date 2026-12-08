@@ -1,0 +1,57 @@
+{
+  "schema_version": 1,
+  "default_adapter": "D1_v2",
+  "models": {
+    "qwen35_4b_base": {
+      "artifact_id": "qwen35_4b_base",
+      "kind": "base",
+      "path": "${IX_MODEL_ROOT}/Qwen3.5-4B",
+      "files": {},
+      "status": "base_verified",
+      "evaluation": {}
+    },
+    "D1_v2": {
+      "artifact_id": "D1_v2",
+      "kind": "description_adapter",
+      "path": "${IX_MODEL_ROOT}/adapters/D1_v2",
+      "files": {},
+      "status": "approved_candidate",
+      "evaluation": {
+        "card": {
+          "static_false_motion": 0,
+          "static_denominator": 51,
+          "subject_motion_joint_match": {
+            "matched": 5,
+            "denominator": 12
+          }
+        }
+      }
+    },
+    "old_fitcheck": {
+      "artifact_id": "old_fitcheck",
+      "kind": "description_adapter",
+      "path": "${IX_MODEL_ROOT}/adapters/old_fitcheck",
+      "files": {},
+      "status": "deprecated_unsafe_static_hallucination",
+      "evaluation": {
+        "card": {
+          "static_false_motion": 38,
+          "static_denominator": 51
+        }
+      }
+    },
+    "cluster__trgb8__H1-MLP-Diff": {
+      "artifact_id": "cluster__trgb8__H1-MLP-Diff",
+      "kind": "fast_scorer",
+      "path": "${IX_MODEL_ROOT}/temporal_heads",
+      "files": {},
+      "status": "candidate_fast_scorer",
+      "evaluation": {
+        "card": {
+          "cluster_test_macro_f1": 0.4481,
+          "e2e_p50_ms": 355.18
+        }
+      }
+    }
+  }
+}

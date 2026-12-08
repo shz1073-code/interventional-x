@@ -1,0 +1,18 @@
+{
+  "denied_case_literals": [
+    "review-05",
+    "review-08",
+    "review-15"
+  ],
+  "denied_intent_vocabulary": [
+    "知情同意",
+    "术后交接",
+    "informed consent",
+    "converting.*pixels",
+    "导丝和导管通常",
+    "before an intervention"
+  ],
+  "denied_default_path_fragments": [
+    "qwen35_visual_review_fitcheck_"
+  ]
+}

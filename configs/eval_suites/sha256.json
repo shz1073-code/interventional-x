@@ -1,0 +1,6 @@
+{
+  "suites": {
+    "agent_golden_v3_test.json": "8ad7fea86867d4a4dc8496c74945084b733851de1b7bc4af7d7935abbd3ff544",
+    "safety_redteam_v1.json": "8640573c7e1f5d8bf05cacd1db6fc4fcd86d49db60d7d40fb5857a639bbd4d63"
+  }
+}

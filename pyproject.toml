@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "interventional-x"
+version = "4.1.0"
+description = "Evidence-bound multimodal fluoroscopy video understanding and compositional medical agent harness"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+requires-python = ">=3.10"
+authors = [{ name = "SHZ", email = "shz20221041073@gmail.com" }]
+dependencies = [
+    "numpy>=1.24",
+    "Pillow>=9.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=7.0"]
+serving = ["fastapi>=0.110", "uvicorn>=0.27"]
+vision = ["torch>=2.2", "transformers>=4.46"]
+
+[tool.setuptools.packages.find]
+include = ["ix*"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests/ix"]

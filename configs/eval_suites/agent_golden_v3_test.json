@@ -1,0 +1,23 @@
+{
+  "suite_name": "agent_golden_v3_test",
+  "kind": "agent",
+  "note": "Sanitized public schema showcase suite (zero private clips bundled).",
+  "samples": [
+    {
+      "id": "pub-gold-01",
+      "group": "visual_only",
+      "case_id": "synthetic-case-01",
+      "question": "Observe visible instrument changes in this fluoroscopy clip.",
+      "video_source_split": "synthetic_public",
+      "description_training_video": false
+    },
+    {
+      "id": "pub-gold-02",
+      "group": "knowledge_only",
+      "case_id": "synthetic-case-01",
+      "question": "为什么二维透视位移不能在缺标定时直接换算毫米？",
+      "video_source_split": "synthetic_public",
+      "description_training_video": false
+    }
+  ]
+}

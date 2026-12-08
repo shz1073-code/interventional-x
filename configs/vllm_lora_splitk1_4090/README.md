@@ -1,0 +1,1 @@
+vLLM 0.32.0 / RTX4090 / Qwen3.5-4B TP1 candidate. Uses VLLM_TUNED_CONFIG_FOLDER. Only SHRINK split_k changes from default (64 for M<128, 8 otherwise) to 1. Other kernel settings stay default. M anchors 1/127/128/16384 preserve the block_k boundary under nearest lookup. No global batch-invariant mode; no weight update. EXPAND retains default configuration. Not deployed.
