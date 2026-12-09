@@ -146,6 +146,15 @@ pytest tests/ix -q
 
 ---
 
+---
+
+## Phase 4: Enterprise Lightweight Data Platform & Evaluation Platform
+
+Durable, storage-swappable platform contracts built on WAL-mode SQLite, JSONL, and SHA-256 — 100% pure-CPU testable in CI ([docs/P4_DUAL_PLATFORM.md](docs/P4_DUAL_PLATFORM.md)):
+
+- **Data Platform (`ix/data_platform/`)**: `DatasetCatalog` (immutable SHA-256 asset & parent-child lineage DAG + Mermaid export) and `BadcaseFlywheel` (hard frozen-test contamination firewall separating clean `sft_dpo_review_pool.jsonl` from `quarantined_eval_badcases.jsonl`).
+- **Evaluation Platform (`ix/eval_platform/`)**: `RunLedger` (append-only SQLite cross-version leaderboard), `ReleaseGate` (declarative floor/regression/p-value `PASS`/`BLOCK` engine — verified on 6 real P0–P3 promotions: 4 PASS + 2 BLOCK), and `DualPlatformPortal` (zero-backend 4-tab interactive HTML portal, **111 pure-CPU tests** passing across Python 3.10–3.12).
+
 ## Phase 3 Breakthroughs: Rig-Invariant Fusion & ActionFormer-lite Detection
 
 1. **Dual-Stream Rig-Invariant Action Recognition (`P3-a`)** ([docs/P3A_RIG_INVARIANT_FUSION.md](docs/P3A_RIG_INVARIANT_FUSION.md)):

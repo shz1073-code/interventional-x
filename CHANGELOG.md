@@ -1,5 +1,18 @@
 # Changelog
 
+## v4.4.0 (2026-12-09)
+- **Phase 4 Lightweight Data Platform (`ix/data_platform/`)**:
+  - `DatasetCatalog` (WAL-mode SQLite SHA-256 asset & lineage DAG registry with conflict protection,
+    frozen benchmark locks, ancestor/descendant traversal, and Mermaid DAG export).
+  - `BadcaseFlywheel` (failure ingestion + deduplication + hard frozen-test contamination firewall
+    routing contaminated rows strictly to `quarantined_eval_badcases.jsonl`).
+- **Phase 4 Evaluation Platform (`ix/eval_platform/`)**:
+  - `RunLedger` (append-only SQLite cross-version experiment leaderboard & baseline ledger).
+  - `ReleaseGate` (declarative floor/ceiling/regression/p-value policy engine emitting `PASS`/`BLOCK`
+    decisions; verified on 6 real P0–P3 audits: 4 PASS + 2 BLOCK).
+  - `DualPlatformPortal` (zero-backend 4-tab XSS-escaped interactive HTML portal unifying Catalog,
+    Leaderboard, Release Gates, and Badcase Flywheel).
+
 ## v4.3.0 (2026-12-09)
 - **P3-a Dual-Stream Rig-Invariant Video Action Recognition** (`ix/train/rig_invariant_fusion.py`):
   Unsupervised per-video static-background centering + dual-stream (`trgb8` + `gray16`) + physical
