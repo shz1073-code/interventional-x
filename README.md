@@ -144,6 +144,26 @@ pytest tests/ix -q
 
 ---
 
+---
+
+## Phase 3 Breakthroughs: Rig-Invariant Fusion & ActionFormer-lite Detection
+
+1. **Dual-Stream Rig-Invariant Action Recognition (`P3-a`)** ([docs/P3A_RIG_INVARIANT_FUSION.md](docs/P3A_RIG_INVARIANT_FUSION.md)):
+   - Stripping static C-arm background via **unsupervised per-video embedding centering** + gated dual-stream (`trgb8` + `gray16`) + physical optical-flow fusion + 5-seed ensembling pushes frozen unseen-rig `cluster_test (N=871)` Macro-F1 from **`44.81% -> 48.81% [42.54, 54.18]`** (`+5.79 pp` vs `Arm 0`, paired 95% CI `[+1.10, +10.27]`, exact McNemar **`p = 1.41e-4`**, Accuracy `60.62% -> 65.79%`) at `< 0.8 GiB` VRAM.
+   - On cross-hospital `official external observable (504)`, pure unsupervised video centering (`Arm 2`) lifts Macro-F1 from **`15.14% -> 17.63%`** (`+2.49 pp`).
+
+![P3-a Rig-Invariant Fusion Ablation](assets/p3a_rig_invariant_ablation.png)
+
+2. **ActionFormer-lite 1D Supervised Boundary-Regression Detector (`P3-b`)** ([docs/P3B_ACTIONFORMER_DETECTOR.md](docs/P3B_ACTIONFORMER_DETECTOR.md)):
+   - Trained across all 110 `cluster_train` full videos with 4-level temporal FPN, global self-attention, Focal classification, and **1D DIoU start/stop boundary regression** + `ObservabilityGate` masking.
+   - On frozen unseen `cluster_test` (`44 videos / 107,253 frames / 449 GT intervals`):
+     - **5-class `mAP@0.3`**: `15.43% [12.76, 20.40]` -> **`24.09% [20.69, 30.09]`** (*non-overlapping 95% CIs*, `1.56x`)
+     - **5-class `mAP@0.5`**: `4.77%` -> **`10.35% [8.42, 14.67]`** (**`2.17x`**)
+     - **5-class `mAP@0.7`**: `0.25%` -> **`1.63% [1.21, 2.95]`** (**`6.52x`**)
+     - **5-class `Macro-AR`**: `23.85%` -> **`58.74%`** (**`2.46x`**) | **Class-agnostic `Prop mAP@0.5`**: `12.14%` -> **`21.74%`** (**`1.79x`**)
+
+![P3-b ActionFormer-lite vs P1-b](assets/p3b_actionformer_vs_p1b.png)
+
 ## Phase 2 Deepening: Visual RL Reward-Hacking, Boundary Ablation & Trace Explorer
 
 1. **Controlled Visual GRPO vs. Verifiable-DPO Study** ([docs/P2A_GRPO_REWARD_HACKING.md](docs/P2A_GRPO_REWARD_HACKING.md)):

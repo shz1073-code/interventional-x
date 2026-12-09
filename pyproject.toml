@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "interventional-x"
-version = "4.2.0"
+version = "4.3.0"
 description = "Evidence-bound multimodal fluoroscopy video understanding and compositional medical agent harness"
 readme = "README.md"
 license = { text = "Apache-2.0" }

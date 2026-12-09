@@ -1,5 +1,19 @@
 # Changelog
 
+## v4.3.0 (2026-12-09)
+- **P3-a Dual-Stream Rig-Invariant Video Action Recognition** (`ix/train/rig_invariant_fusion.py`):
+  Unsupervised per-video static-background centering + dual-stream (`trgb8` + `gray16`) + physical
+  optical-flow gated fusion + 5-seed ensemble lifts unseen-rig `cluster_test (N=871)` Macro-F1 from
+  **44.81% -> 48.81% `[42.54, 54.18]`** (`+5.79 pp` vs rich baseline, paired 95% CI `[+1.10, +10.27]`,
+  exact McNemar `p = 1.41e-4`), and boosts cross-hospital `external observable (504)` from
+  **15.14% -> 17.63%** via pure video centering (`Arm 2`).
+- **P3-b ActionFormer-lite 1D Multi-Scale Supervised Temporal Action Detector** (`ix/train/temporal_detector.py`):
+  Trained on all 110 `cluster_train` full videos with Focal + 1D DIoU boundary regression + Centerness
+  over rig-invariant video-centered sequences; lifts frozen `cluster_test (44 videos / 449 GT)`
+  5-class `mAP@0.3` from **15.43% -> 24.09% `[20.69, 30.09]`** (non-overlapping 95% CIs!),
+  **`mAP@0.5` 2.17x (`4.77% -> 10.35%`)**, **`mAP@0.7` 6.52x (`0.25% -> 1.63%`)**,
+  `Macro-AR` **2.46x (`23.85% -> 58.74%`)**, and class-agnostic `Prop mAP@0.5` **1.79x (`12.14% -> 21.74%`)**.
+
 ## v4.2.0 (2026-12-09)
 - **P2-a Visual RL & Reward-Hacking Study** (`ix/train/action_rl_study.py`, `ix/eval/rl_study_plot.py`):
   Controlled comparison of `SFT-Standard`, `SFT-Balanced+tau`, `GRPO-Unweighted` (empirical
