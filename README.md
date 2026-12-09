@@ -142,6 +142,22 @@ pytest tests/ix -q
 
 ---
 
+---
+
+## Phase 2 Deepening: Visual RL Reward-Hacking, Boundary Ablation & Trace Explorer
+
+1. **Controlled Visual GRPO vs. Verifiable-DPO Study** ([docs/P2A_GRPO_REWARD_HACKING.md](docs/P2A_GRPO_REWARD_HACKING.md)):
+   - Under imbalanced action priors (`class_5 = 49.4%`), **unweighted GRPO** empirically triggered majority-class reward hacking on `cluster_dev` (**`class_5` share surged `+5.49 pp` to `60.10%`**, worst dev Macro-F1 dropped **`-8.90 pp`**) even as raw accuracy barely changed.
+   - **Dr.GRPO** (variance-free class-weighted advantage + KL penalty) suppressed the surge (`KL 0.347` vs `0.507`), while **on-policy Verifiable-DPO** improved `cluster_dev` Macro-F1 **`50.05% -> 52.63% (+2.58 pp)`** and reached **`44.03% [38.70, 48.78]`** on frozen `cluster_test (N=871)` (vs `SFT-Balanced`: accuracy **`+4.02 pp`**, exact McNemar **`p = 0.0020`**).
+
+![Visual GRPO Reward-Hacking vs. Verifiable-DPO](assets/grpo_reward_hacking_curves.png)
+
+2. **Post-Hoc Temporal Boundary Refinement Ablation (Honest Negative Result)** ([docs/P2B_BOUNDARY_REFINEMENT.md](docs/P2B_BOUNDARY_REFINEMENT.md)):
+   - Quantitatively tested multi-threshold waterfalls, outer-inner contrast re-scoring, window scaling (`0.40-1.15`), and unsupervised stride-8 cosine-change snapping (`snap=1,2`) on `dev38` and `test44`.
+   - Proved that unsupervised feature spikes in X-ray fluoroscopy fire on C-arm panning and contrast flashes rather than action boundaries (`snap=1,2` degraded `dev38` `mAP@0.5` from `6.81% -> 6.36% / 4.96%`). Retained `P1-b Smoothed+SoftNMS` via strict `dev` gating.
+3. **Zero-Backend Interactive HTML Trace & Benchmark Exporter** (`ix/obs/dashboard_export.py`):
+   - Exports `spans.jsonl` parent-child latency waterfalls, adapter-routing coverage chips, and benchmark tables into a self-contained, XSS-escaped static HTML report (`106` pure-CPU tests passing in CI across Python 3.10–3.12).
+
 ## License
 
 Apache License 2.0 — see [LICENSE](LICENSE) and [docs/DATA_AND_LICENSES.md](docs/DATA_AND_LICENSES.md).
