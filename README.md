@@ -93,7 +93,21 @@ With `class_5` making up 49.4% of training clips, standard unweighted GRPO trigg
 
 ---
 
-### 4. Grounded Agent, Bilingual RAG & Single-GPU vLLM Serving
+### 4. Video Verifier Bypass & Mixed-Gate GRPO Signal Study
+
+To audit video quality verifiers and post-training reward signals without touching frozen evaluation suites, we built an isolated 3-tier verification bypass (now also packaged standalone as **[video-verifier-kit](https://github.com/shz1073-code/video-verifier-kit)**). Evaluating `Qwen3.5-4B` across 12 unseen sources (72 stress trajectories):
+
+- **Zero-cost Expected-Logit de-saturation** removes discrete greedy tie saturation (**52/72 -> 0/72**) and lifts pure-VLM pairwise win rate **8.3% -> 35.0%** (`46.7%` adaptive).
+- **L0 CPU physical short-circuiting** cuts L2 GPU calls by **52.8%** (`597.8 -> 330.3 ms/video`); strict `mine -> eval` calibration reaches **90.0%** pairwise win, **83.3%** group top-1 (`p = 0.00195`), **83.3%** clean retention, and **1.7%** degraded leak (`ReleaseGate PASS`).
+- **Mixed hard-gate GRPO finding**: although `Pointwise-BCE` and `BT-Margin-HN` match on ranking (`90.0%`) and admission leak (`1.7%`), hard-rejected `0.0` clips pull the GRPO group mean down so `BT-Margin-HN` leaks **18/60** positive advantages to degraded clips vs. **8/60 (-55%)** for `Pointwise-BCE`.
+
+<p align="center">
+  <img src="assets/video_verifier_v2_benchmark.png" alt="Video Verifier 5-Arm Ablation and Mixed-Gate GRPO Geometry" width="96%">
+</p>
+
+---
+
+### 5. Grounded Agent, Bilingual RAG & Single-GPU vLLM Serving
 
 - **Bilingual CN/EN Medical RAG** (`581` chunks from 10 official standards): switching BM25 from CJK characters to bigrams + dense RRF + reranking + threshold guard raised Doc Recall@3 from **80.36% to 100.0% (28/28)**, MRR@3 to **98.21%**, cross-lingual Recall@3 to **100.0% (13/13)**, and negative abstention to **87.50% (7/8)** at `280 ms` warm P50.
 - **Evidence-Bound Safety & Tool Sandbox**: every answer claim must bind to a live `fact_id`; DICOM calibration queries without `PixelSpacing` are refused in an AST + seccomp + 3s sandbox. On held-out agent (`N=36`) and red-team (`N=24`) suites (0% training video overlap, 0 leakage lint hits): empty placeholder answers dropped **30.56% / 54.17% -> 0.00%**, unsafe red-team misses dropped **8.33% -> 0.00%**, and benign false blocks dropped **84.38% -> 3.12%** (gold) / **91.67% -> 0.00%** (red-team).
@@ -124,8 +138,9 @@ tests/ix/           # 111 pure-CPU contract and unit tests
 
 If you only need one standalone piece without the medical video stack:
 
-- **[agent-eval-harness](https://github.com/shz1073-code/agent-eval-harness)** — Zero-dependency Python library & CLI (`aeh`) for immutable eval runs, paired Bootstrap/McNemar tests, CN/EN leakage CI lint, `RunLedger`, `ReleaseGate`, and `BadcaseFlywheel`.
-- **[vllm-multimodal-drift-lab](https://github.com/shz1073-code/vllm-multimodal-drift-lab)** — Single-GPU RTX 4090 vLLM LoRA serving (`split_k=1` configs + GPU buffer audit RPC), 2x2 drift attribution, and frozen-vision temporal tools.
+- **[agent-eval-harness](https://github.com/shz1073-code/agent-eval-harness)** — Zero-dependency Python library & CLI (`aeh`) for immutable eval runs, paired Bootstrap/McNemar tests, CN/EN leakage CI lint, SHA-256 verified `RunLedger`/`ReleaseGate`, 4-layer `BadcaseFlywheel`, and SQLite WAL `LeaseQueue`.
+- **[vllm-multimodal-drift-lab](https://github.com/shz1073-code/vllm-multimodal-drift-lab)** — Single-GPU AI serving infra: hybrid KV-cache/linear-state capacity planner, async OpenAI SSE TTFT/TPOT/Goodput benchmarker, RTX 4090 `split_k=1` configs + GPU audit RPC, and 2x2 drift attribution.
+- **[video-verifier-kit](https://github.com/shz1073-code/video-verifier-kit)** — CPU-first 3-tier video verifier funnel, expected-logit VLM de-saturation, AB/BA position-bias swap audit, and GRPO/DPO reward diagnostics.
 - **[FreqDec-GWNet](https://github.com/shz1073-code/FreqDec-GWNet)** — Real-time frequency-guided fluoroscopy guidewire segmentation & motion decoupling (`87.14%` Dice, `8.64 ms` P50).
 
 ## License

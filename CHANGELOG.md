@@ -1,5 +1,9 @@
 # Changelog
 
+## v4.5.0 (2026-12-23)
+- Documented the isolated **Video Verifier Bypass & Mixed-Gate GRPO Signal Study** (`assets/video_verifier_v2_benchmark.png`): zero-cost Expected-Logit de-saturation (`52/72 -> 0/72` saturated ties, pure-VLM rank `8.3% -> 35.0%`), 52.8% L2 GPU call reduction, strict `mine -> eval` `90.0%` win / `83.3%` clean / `1.7%` leak (`ReleaseGate PASS`), and `Pointwise-BCE` (`8/60`) vs. `BT-Margin-HN` (`18/60`) GRPO positive-advantage geometry.
+- Extracted the standalone AI Infra verifier package as `shz1073-code/video-verifier-kit` (`v0.1.0`) and cross-linked updated `agent-eval-harness` (`v0.4.0`) and `vllm-multimodal-drift-lab` (`v0.5.0`).
+
 ## v4.4.0 (2026-12-09)
 - **Phase 4 Lightweight Data Platform (`ix/data_platform/`)**:
   - `DatasetCatalog` (WAL-mode SQLite SHA-256 asset & lineage DAG registry with conflict protection,
