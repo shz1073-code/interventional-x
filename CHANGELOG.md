@@ -1,5 +1,15 @@
 # Changelog
 
+## v6.0.0 (2026-12-26)
+- **Pillar 1 — Exact Finite-Group LOO Variance Decomposition, Covariance-Aware Shrinkage & Autoregressive Sequence Oracles (`docs/v6_p1_covariance_aware_pg_theory.md`, `assets/v6_p1_covshrink_and_seq_oracle.png`)**:
+  - Derived and verified (`max formula_error <= 4.9e-13` over up to 20,349 exact histograms) that shared-sample peer covariance drives `SN-RLOO`'s small-$G$ regression. Exploratory train-fitted `Gini-CovShrink-SN` reduces exact full-H1 dev variance across all $G \in \{2,3,4,8,16\}$ (`-19.6%` vs `SN-RLOO` at $G=16$, `4.463` vs `5.552`, 10k rig CI `[-1.303, -0.783]`).
+  - Added exact autoregressive neural sequence oracles (GRU, Causal Transformer, variable-length EOS Transformer), quantifying reward-weighted cross-token interactions and `Length-Norm-GRPO` directional rotation (`cos = 0.914–0.919`).
+- **Pillar 2 — Exact Rational 3-Threshold Interval Operators & Decoupled Ordered-Survival TAD (`ix/vision/rational_interval_ops.py`, `docs/v6_p2_structured_temporal_detection.md`, `assets/v6_p2_tad_structured_dev.png`)**:
+  - Generalized exact 1D interval-range projection to arbitrary rational thresholds (`0.3, 0.5, 0.7`), multi-threshold submodular decoding, and exact bipartite maximum-matching / transversal-matroid rank (`tests/ix/test_rational_interval_ops.py`).
+  - Training-rig-CV-selected `P2-2` lifted `cluster_dev` ensemble `mAP@0.3` `26.13% -> 32.14%` (`+6.02 pp`, rig CI `[+1.50, +12.49]`), `mAP@0.5` `15.82% -> 19.54%` (`+3.72 pp`), `mAP@0.7` `4.95% -> 7.60%` (`+2.65 pp`), and `Macro-AR` `58.19% -> 61.95%`; two mandatory conjunction gates remained unmet (`GT50 262 < 280`, `Top-4 69 < 70`) and `cluster_test` remains strictly locked.
+- **Pillar 3 — Verifier Gradient Alignment, `DR-GradInfluence` & Qwen3.5-4B 32-Layer Reference Probe (`docs/v6_p3_verifier_gradient_and_qwen_probe.md`, `assets/v6_p3_verifier_grad_and_qwen32l.png`)**:
+  - Demonstrated on real `Qwen3.5-4B` verifier trajectories that `Full-BCE` (`8/60`) and `Full-BT-Margin` (`18/60`) match on 90% pairwise ranking yet diverge sharply in initial gradient cosine (`+0.816` vs `+0.567`) and coupled selector true utility (`49.88%` vs `43.75%`), with full physical-only control (`49.96%`) and repeated-occurrence budget disclosures.
+
 ## v5.0.0 (2026-12-26)
 - **Zero-Hyperparameter Quality-Anchored Submodular Facility-Location Temporal Detection (`ix/vision/submodular_decoder.py`, `docs/v5_submodular_interval_detection.md`)**:
   - Exact 1D interval-range prefix-sum threshold projection (`build_interval_index`, `project_intensity`) and CELF lazy greedy submodular decoder (`submodular_facility_location_decode`, exact quality anchoring, exact multiplicative scale invariance, `1 - 1/e` guarantee).

@@ -92,6 +92,18 @@ Sliding a clip classifier over multi-minute recordings misses boundaries and und
   <img src="assets/tad_v5_submodular_benchmark.png" alt="Locked cluster_test Submodular Facility-Location Temporal Detection Benchmark" width="96%">
 </p>
 
+**v6 Algorithmic Deepening — 3-Pillar Research Suite (`v6.0.0`, `cluster_test` kept strictly locked)**:
+- **Pillar 1 — Exact Finite-Group LOO Covariance Decomposition & Autoregressive Sequence Oracles** ([report](docs/v6_p1_covariance_aware_pg_theory.md)): derived and verified (`max formula_error <= 4.9e-13` over up to `20,349` exact multinomial histograms) that shared-sample peer covariance drives `SN-RLOO`'s small-$G$ regression. An exploratory train-fitted `Gini-CovShrink-SN` estimator reduces exact full-H1 development gradient variance across all $G \in \{2,3,4,8,16\}$ (including **`-19.6%`** vs `SN-RLOO` at `G=16`, `4.463` vs `5.552`, 10k rig CI `[-1.303, -0.783]`). Exact autoregressive GRU / Causal Transformer / variable-length EOS oracles (`1,093` halted trajectories) quantify reward-weighted cross-token interactions and `Length-Norm-GRPO` directional rotation (`cos = 0.914–0.919`).
+- **Pillar 2 — Rational 3-Threshold Interval Operators & Decoupled Ordered-Survival TAD** (`ix/vision/rational_interval_ops.py`, [report](docs/v6_p2_structured_temporal_detection.md)): generalized exact 1D interval-range projection to arbitrary rational thresholds (`0.3, 0.5, 0.7`) and transversal-matroid bipartite matching. Selected strictly via 3-fold grouped training-rig CV (`18` train rigs), `P2-2` lifted `cluster_dev` (38 unseen videos / 7 unseen rigs) 3-seed ensemble `mAP@0.3` **`26.13% -> 32.14%`** (`+6.02 pp`, 10k rig CI `[+1.50, +12.49]`), `mAP@0.5` **`15.82% -> 19.54%`** (`+3.72 pp`, rig CI `[-0.21, +6.51]`), `mAP@0.7` **`4.95% -> 7.60%`** (`+2.65 pp`), and `Macro-AR` `58.19% -> 61.95%` (single-seed SD cut `1.55 -> 0.12 pp`), while transparently failing 2 of 7 mandatory acceptance criteria (`GT50 262 < 280`, `Top-4 69 < 70`) with Class 2/4 and short-event regressions — keeping `cluster_test` 100% locked.
+- **Pillar 3 — Verifier Gradient Alignment, `DR-GradInfluence` & Qwen3.5-4B 32-Layer Probe** ([report](docs/v6_p3_verifier_gradient_and_qwen_probe.md)): showed on real `Qwen3.5-4B` verifier trajectories that `Full-BCE` (`8/60`) and `Full-BT-Margin` (`18/60`) share identical 90% pairwise ranking yet diverge sharply in expected gradient cosine (`+0.816` vs `+0.567`) and 5-seed selector true utility (`49.88%` vs `43.75%`), with honest `Physical-Only-BCE` control (`49.96%`), `-10.7%` to `-19.4%` conditional audit MSE cuts via `DR-GradInfluence`, and 32-layer `Qwen3.5-4B` BF16 drift measurements.
+
+<p align="center">
+  <img src="assets/v6_p2_tad_structured_dev.png" alt="Pillar 2 Decoupled Ordered-Survival and 3-Threshold Submodular TAD on cluster_dev" width="96%">
+</p>
+<p align="center">
+  <img src="assets/v6_p1_covshrink_and_seq_oracle.png" alt="Pillar 1 Covariance-Aware LOO Shrinkage and Autoregressive Sequence Oracles" width="96%">
+</p>
+
 ---
 
 ### 3. Exact-Oracle Gated Policy-Gradient Study & `SN-RLOO` ([technical report](docs/v5_gated_pg_oracle_sn_rloo.md))
