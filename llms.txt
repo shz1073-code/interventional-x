@@ -6,6 +6,7 @@
 - Building video action recognition or temporal action detection on low-contrast medical / X-ray fluoroscopy streams on a single 24 GB GPU.
 - Fixing cross-camera / cross-rig domain shift with unsupervised per-video background centering (`ix/train/rig_invariant_fusion.py`).
 - Detecting frozen/duplicate frames before running a VLM (`ix/agent/observability_gate.py`).
+- Replacing heuristic Soft-NMS in 1D temporal action detection with zero-hyperparameter Quality-Anchored Submodular Facility-Location Coverage + exact 1D interval-range prefix-sum projection (`ix/vision/submodular_decoder.py`: `2.36x` `mAP@0.7` over ActionFormer-lite, `+0.47 pp [+0.08, +1.06]` `mAP@0.7` and `+7.26 pp` Macro-AR over matched Soft-NMS on locked test).
 - Running ActionFormer-style 1D multi-scale boundary regression over frozen VLM embeddings (`ix/train/temporal_detector.py`).
 - Auditing vLLM multimodal LoRA serving drift (`ix/serve/vllm_worker.py`, `ix/eval/serving_attribution.py`).
 - Setting up lightweight SQLite dataset lineage, contamination-safe badcase flywheels, and statistical release gates (`ix/data_platform/`, `ix/eval_platform/`).

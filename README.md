@@ -74,22 +74,42 @@ Sliding a clip classifier over multi-minute recordings misses boundaries and und
   <img src="assets/p3b_actionformer_vs_p1b.png" alt="ActionFormer-lite vs Sliding Window" width="96%">
 </p>
 
-| Detector | `mAP@0.3` (95% CI) | `mAP@0.5` (95% CI) | `mAP@0.7` (95% CI) | `Macro-AR` | Proposal `mAP@0.5` |
-|---|---:|---:|---:|---:|---:|
-| Optical Flow Baseline | 0.37% | 0.02% | 0.02% | 1.06% | 0.02% |
-| Raw Sliding-Window MLP | 12.87% | 4.19% | 0.52% | 31.27% | 9.49% |
-| Smoothed + Soft-NMS | 15.43% `[12.76, 20.40]` | 4.77% | 0.25% | 23.85% | 12.14% |
-| **ActionFormer-lite (3-Seed, Ours)** | **24.09% `[20.69, 30.09]`** | **10.35% `[8.42, 14.67]`** | **1.63% `[1.21, 2.95]`** | **58.74%** | **21.74%** |
+| Detector | `mAP@0.3` | `mAP@0.5` | `mAP@0.7` | `Macro-AR` | `Top-4 Hits` | `Within-Video wAP@0.5` |
+|---|---:|---:|---:|---:|---:|---:|
+| Optical Flow Baseline | 0.37% | 0.02% | 0.02% | 1.06% | — | — |
+| Smoothed Sliding-Window + Soft-NMS | 15.43% | 4.77% | 0.25% | 23.85% | — | — |
+| ActionFormer-lite (Sealed `A0`, 3-Seed) | 23.58% | 10.57% | 1.72% | 55.59% | 43 / 449 | 22.29% |
+| Factorized Interval-Grid QFL + Full-Grid Soft-NMS (`V1`) | **25.36%** | 11.74% | 3.59% | 49.98% | 56 / 449 | 24.47% |
+| **Factorized QFL + Zero-Param Submodular Facility-Location (`V3`, Ours)** | 23.28% | **12.24%** | **4.06%** (**2.36×**) | **57.24%** | **57 / 449** | **26.05%** |
+
+**v5 Algorithmic Deepening (`ix/vision/submodular_decoder.py`, [technical report](docs/v5_submodular_interval_detection.md))**:
+- Auditing ActionFormer-lite revealed a `-29.3 dB` motion-stream augmentation mismatch and heavy duplicate crowding. Replacing stride-pyramid regression with a **factorized prefix-sum 29-scale interval-grid head** ($O(T D^2 + |\mathcal{H}| D)$) and a **zero-hyperparameter Quality-Anchored Submodular Facility-Location decoder** ($F(S)=\sum_{\tau,h}\max_{p\in S} q_p K_\tau(p,h)/|B_\tau(p)|$, exact `1 - 1/e` guarantee, exact multiplicative scale invariance, exact 1D interval-range prefix-sum operator):
+  - Lifts strict **`mAP@0.7` `2.36×`** over ActionFormer-lite (**`+2.34 pp`, paired 95% CI `[+0.24, +4.80]`**, `7/7` leave-one-rig-out positive, `3/3` seeds positive) on locked unseen `cluster_test`;
+  - On **identical frozen weights (`V3 vs V1`)**, outperforms Full-Grid Soft-NMS significantly on `mAP@0.7` across **both** dev (`+0.79 pp [+0.08, +1.72]`) and locked test (**`+0.47 pp [+0.08, +1.06]`**), while adding **`+7.26 pp` Macro-AR** (`+43` correct-class GT50) and **`+1.58 pp` within-video `wAP@0.5`**;
+  - Cleanly falsified learned Poisson event-intensity weighting (`V4 vs V3 = -1.03 pp [-1.74, -0.54]`, `0/7` rigs) after diagnosing OOD upper-tail logit attenuation (`92.7%` train -> `11.6%` dev mass recovery).
+
+<p align="center">
+  <img src="assets/tad_v5_submodular_benchmark.png" alt="Locked cluster_test Submodular Facility-Location Temporal Detection Benchmark" width="96%">
+</p>
 
 ---
 
-### 3. Visual GRPO Reward-Hacking vs. Verifiable DPO
+### 3. Exact-Oracle Gated Policy-Gradient Study & `SN-RLOO` ([technical report](docs/v5_gated_pg_oracle_sn_rloo.md))
 
-With `class_5` making up 49.4% of training clips, standard unweighted GRPO triggers majority-class collapse within 5 epochs (`class_5` share jumps `+5.49 pp` to `60.10%`, worst dev F1 drops `-8.90 pp`). Switching to variance-free Dr.GRPO weighting fixes standard-deviation cancellation, while on-policy **Verifiable DPO** lifts dev Macro-F1 `+2.58 pp` (`50.05% -> 52.63%`) and improves test accuracy `+4.02 pp` over balanced SFT (`p = 0.0020`).
+Eliminating all experimental confounds across 5 seeds (`eval`-mode dropout, matched KL `0.05`) and measuring every estimator directly against the **exact analytical full-parameter policy gradient oracle** $\nabla_\theta J = \sum_a \pi_\theta(a|x) r(a) \nabla_\theta \log\pi_\theta(a|x)$:
+
+- **`GRPO-StdNorm` gradient distortion**: cosine similarity falls to **`0.575`** (~55° bias, relative bias `2.97×`), minority-class gradient share collapses **`78.6% -> 44.5%` (`-34.1 pp`)**, and MSE reaches `4.96` (`103.6×` higher than `SN-RLOO`).
+- **Closed-form Score-Norm Optimal LOO (`SN-RLOO`, also packaged in [video-verifier-kit](https://github.com/shz1073-code/video-verifier-kit))**: weighting LOO rewards by $\|e_{a_j}-\pi\|_2^2 = 1 - 2\pi_{a_j} + \|\pi\|_2^2$ stays **strictly unbiased** with zero extra backward passes, captures **`99.9%`** of full-network optimal baseline geometry, cuts gradient variance **`-33.9%` at `G=16`** (`-41.1%` at `p=0.6, G=8`), and achieves the highest 5-seed locked test Macro-F1 (**`43.92% ± 0.87%`**, `+1.51 pp` vs SFT, **`-58%` seed SD** vs RLOO).
 
 <p align="center">
-  <img src="assets/grpo_reward_hacking_curves.png" alt="GRPO Reward Hacking Study" width="96%">
+  <img src="assets/gated_pg_oracle_sn_rloo.png" alt="Exact Oracle Gradient Variance and 5-Seed SN-RLOO Policy Optimization" width="96%">
 </p>
+
+<details>
+<summary><b>Earlier visual GRPO reward-hacking &amp; Verifiable-DPO curves</b></summary>
+<br>
+<img src="assets/grpo_reward_hacking_curves.png" alt="GRPO Reward Hacking Study" width="96%">
+</details>
 
 ---
 

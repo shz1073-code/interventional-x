@@ -1,5 +1,13 @@
 # Changelog
 
+## v5.0.0 (2026-12-26)
+- **Zero-Hyperparameter Quality-Anchored Submodular Facility-Location Temporal Detection (`ix/vision/submodular_decoder.py`, `docs/v5_submodular_interval_detection.md`)**:
+  - Exact 1D interval-range prefix-sum threshold projection (`build_interval_index`, `project_intensity`) and CELF lazy greedy submodular decoder (`submodular_facility_location_decode`, exact quality anchoring, exact multiplicative scale invariance, `1 - 1/e` guarantee).
+  - Locked prospective `cluster_test` (44 unseen videos / 449 GT): `V3` lifts strict **`mAP@0.7` `2.36×` (`1.72% -> 4.06%`, `+2.34 pp [+0.24, +4.80]`)** over sealed ActionFormer-lite (`A0`) and beats matched Full-Grid Soft-NMS (`V1`) on identical frozen weights (`mAP@0.7 +0.47 pp [+0.08, +1.06]` test / `+0.79 pp [+0.08, +1.72]` dev, `Macro-AR +7.26 pp`, `+43` GT50, `wAP@0.5 +1.58 pp`).
+- **Exact-Oracle Gated Policy-Gradient Study & `SN-RLOO` (`docs/v5_gated_pg_oracle_sn_rloo.md`)**:
+  - Confound-free 5-seed exact full-parameter oracle gradient audit proving `GRPO-StdNorm` 0.575 cosine / `-34.1 pp` minority gradient collapse, bit-for-bit algebraic collapse of naive LOO gate decomposition to RLOO, and closed-form strictly unbiased **`SN-RLOO`** (`-33.9%` variance at `G=16`, `-41.1%` at `p=0.6`, highest 5-seed test Macro-F1 `43.92% ± 0.87%` with `-58%` seed SD).
+- Added publication charts (`assets/tad_v5_submodular_benchmark.png`, `assets/gated_pg_oracle_sn_rloo.png`) and unit tests (`tests/ix/test_submodular_decoder.py`).
+
 ## v4.5.0 (2026-12-23)
 - Documented the isolated **Video Verifier Bypass & Mixed-Gate GRPO Signal Study** (`assets/video_verifier_v2_benchmark.png`): zero-cost Expected-Logit de-saturation (`52/72 -> 0/72` saturated ties, pure-VLM rank `8.3% -> 35.0%`), 52.8% L2 GPU call reduction, strict `mine -> eval` `90.0%` win / `83.3%` clean / `1.7%` leak (`ReleaseGate PASS`), and `Pointwise-BCE` (`8/60`) vs. `BT-Margin-HN` (`18/60`) GRPO positive-advantage geometry.
 - Extracted the standalone AI Infra verifier package as `shz1073-code/video-verifier-kit` (`v0.1.0`) and cross-linked updated `agent-eval-harness` (`v0.4.0`) and `vllm-multimodal-drift-lab` (`v0.5.0`).
