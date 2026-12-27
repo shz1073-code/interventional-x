@@ -104,6 +104,26 @@ Sliding a clip classifier over multi-minute recordings misses boundaries and und
   <img src="assets/v6_p1_covshrink_and_seq_oracle.png" alt="Pillar 1 Covariance-Aware LOO Shrinkage and Autoregressive Sequence Oracles" width="96%">
 </p>
 
+**v7 Algorithmic Deepening (`v7.0.0`, `cluster_test` kept strictly locked)**:
+- **V7-1 — Exact Multilabel Conditional Bayes Survival, 16-Cell Factorial & Power-Weighted Submodular TAD** (`ix/vision/power_submodular_decoder.py`, [report](docs/v7_tad_multilabel_survival.md)):
+  - Diagnosed v6 `P2-2`'s redundant `event * identity` multiplier and measured `2.464%` (`24,505 / 994,539`) multi-class proposal overlap at `tIoU >= 0.3`. Removing that redundant factor at inference alone recovered `+3.07 pp` Macro-AR and `+4.21 pp` GT50 on identical weights.
+  - Across a balanced 16-cell 2×2×2×2 factorial on 3-fold 18-rig CV, exact multilabel conditional Bayes survival improved `8/8` matched pairs on `mAP@0.3` (`+2.32 pp`), `mAP@0.5` (`+1.57 pp`), `mAP@0.7` (`+0.99 pp`), `Macro-AR` (`+2.69 pp`), and `GT50` (`+2.89 pp`). Strict 9/9-floor screening returned `winner = null`; a post-screening exploratory `cluster_dev` evaluation of unconstrained CV Rank #1 (`A11/deep/power_0.5`, 3 seeds) passed **6/7 mandatory dev gates** (`mAP@0.3 34.38%` [+8.26 pp vs `P2-0`, rig CI `[+4.67, +12.08]`], `mAP@0.5 17.76%` [+1.89 pp], `mAP@0.7 5.24%`, `Macro-AR 67.33%` [+9.13 pp], `GT50 305/402` [+40], `LORO 7/7`, `Short Top-4 7/125`, `-70%` duplicates vs `P2-2`), missing `Hits@4 >= 70` by 1 event (`69/70`).
+- **V7-2 — Exact 2.98M-Parameter `Qwen3.5-4B` LoRA Score Gram, Online RLVR & Strict Unique-Budget Streaming `DR-GradInfluence`** ([report](docs/v7_lora_rlvr_and_unique_dr.md)):
+  - Verified exact `0.000000` 32-clip cached-vs-live parity under deterministic backward and computed exact 6×6 LoRA score Gram matrices (`|pi^T G pi| <= 8.02e-13`, 192 train / 192 dev clips). Prospective `Gini-CovShrink-SN` cuts real 2.98M-param LoRA MSE by **`-52.1%` (`G=2`) to `-20.3%` (`G=16`)** vs `SN-Logit` and **`-52.1%` to `-16.0%`** vs `RLOO` (strictly negative rig & video CIs at all `G`), matching live 64-clip online probe cosines (`Global 0.808`, `Gini 0.719` vs `RLOO 0.695`, `SN-RLOO 0.588`), while honestly disclosing failed LoRA semantic admission vs `Frozen-Vision+H1` (`26.62%` vs `46.69%`) and single-seed online F1 variance.
+  - Under a strict `478/2,394` (`19.97%`) unique-label streaming budget across 10 seeds (expected-correctness gradient simulation), `DR-GradInfluence` cuts exact finite-block correction MSE **`-60.47%`** vs `DR-Uniform` (`CI [56.62%, 63.82%]`) and **`-57.06%`** vs `DR-Uncertainty`, capturing `84.7%` of `Oracle-PPS-floor`.
+- **V7-3 — `Qwen3.5-4B` Single-Factor Causal Drift Dissection** ([report](docs/v7_qwen_hybrid_drift_causal.md)):
+  - Falsified Gated-DeltaNet chunk-vs-recurrent state drift on Transformers 5.19.0 (`1.17e-6..1.91e-6` state rel-L2; `P6` sequential recurrence costs `9.15×` latency for minimal gain), exposed BF16 vision-encoder batching (`V2_vision_only`: `10.44%` final drift, `66.7%` Top-1, `N=24`) as >2× larger than every LM factor (`4.84%–5.13%`), showed `full_attention` injects `1.5×–1.9×` more local error per layer than `linear_attention`, and quantified FP32 vision (`-391×` embedding drift, `100%` internal batch Top-1 consistency, `0.0221` KL shift vs BF16 ref) plus full-FP32 causal closure (`0.0005%–0.0034%`, `100%` Top-1, `N=6`).
+
+<p align="center">
+  <img src="assets/v7_tad_factorial_and_dev.png" alt="V7-1 TAD 16-Cell Factorial and Exploratory cluster_dev Evaluation" width="96%">
+</p>
+<p align="center">
+  <img src="assets/v7_lora_rlvr_and_unique_dr.png" alt="V7-2 Exact 2.98M-Param Qwen3.5-4B LoRA Gram Variance and Streaming DR-GradInfluence" width="96%">
+</p>
+<p align="center">
+  <img src="assets/v7_qwen_hybrid_drift_causal.png" alt="V7-3 Qwen3.5-4B Single-Factor Causal Drift Dissection and FP32 Closure" width="96%">
+</p>
+
 ---
 
 ### 3. Exact-Oracle Gated Policy-Gradient Study & `SN-RLOO` ([technical report](docs/v5_gated_pg_oracle_sn_rloo.md))
