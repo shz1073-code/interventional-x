@@ -25,6 +25,7 @@ class WorkerConfig:
     max_model_len: int = 16384
     gpu_fraction: float = 0.65
     prefix_caching: bool | None = None
+    worker_extension_cls: str | None = None
 
     def __post_init__(self) -> None:
         if self.prefix_caching is not None and type(self.prefix_caching) is not bool:
@@ -62,10 +63,12 @@ def prepare_messages(messages: Any, image_root: Path) -> tuple[list[dict[str, An
         raise ValueError('invalid_messages')
     cleaned = []
     images = []
+    resolved_root = image_root.resolve(strict=True)
     try:
         for message in messages:
             if type(message) is not dict or message.get('role') not in (
-                    'system', 'user', 'assistant'):
+                'system', 'user', 'assistant',
+            ):
                 raise ValueError('invalid_message_role')
             content = message.get('content')
             if isinstance(content, str):
@@ -75,20 +78,33 @@ def prepare_messages(messages: Any, image_root: Path) -> tuple[list[dict[str, An
                 raise ValueError('invalid_message_content')
             parts = []
             for part in content:
+                if type(part) is not dict:
+                    raise ValueError('invalid_content_part')
                 if part.get('type') == 'text' and isinstance(part.get('text'), str):
                     parts.append({'type': 'text', 'text': part['text']})
                 elif part.get('type') == 'image':
-                    path = Path(part['path']).resolve(strict=True)
-                    if not path.is_relative_to(image_root.resolve(strict=True)):
+                    raw_path = part.get('path')
+                    if not isinstance(raw_path, str) or not raw_path:
+                        raise ValueError('invalid_image_path')
+                    try:
+                        path = Path(raw_path).resolve(strict=True)
+                    except FileNotFoundError as exc:
+                        raise ValueError('image_not_found') from exc
+                    except OSError as exc:
+                        raise ValueError('image_unreadable') from exc
+                    if not path.is_relative_to(resolved_root):
                         raise ValueError('image_outside_allowlist')
-                    if len(images) >= 16 or path.stat().st_size > 16 * 1024**2:
-                        raise ValueError('image_resource_limit')
-                    if sha256(path) != part.get('sha256'):
-                        raise ValueError('image_digest_mismatch')
-                    with Image.open(path) as image:
-                        if image.width * image.height > 4_000_000:
-                            raise ValueError('decoded_image_limit')
-                        images.append(image.convert('RGB'))
+                    try:
+                        if len(images) >= 16 or path.stat().st_size > 16 * 1024**2:
+                            raise ValueError('image_resource_limit')
+                        if sha256(path) != part.get('sha256'):
+                            raise ValueError('image_digest_mismatch')
+                        with Image.open(path) as image:
+                            if image.width * image.height > 4_000_000:
+                                raise ValueError('decoded_image_limit')
+                            images.append(image.convert('RGB'))
+                    except OSError as exc:
+                        raise ValueError('image_unreadable') from exc
                     parts.append({'type': 'image'})
                 else:
                     raise ValueError('unsupported_content_type')
@@ -124,30 +140,49 @@ class Worker:
             adapter = registry.resolve(name, production_default=True)
             self.adapters[name] = LoRARequest(name, index, adapter.path)
             self.adapter_kinds[name] = adapter.kind
-        self.processor = AutoProcessor.from_pretrained(base.path, local_files_only=True,
-                                                       trust_remote_code=False)
-        args = AsyncEngineArgs(
-            model=base.path, tokenizer=base.path, dtype='bfloat16', trust_remote_code=False,
-            max_model_len=self.config.max_model_len, max_num_seqs=self.config.capacity,
-            gpu_memory_utilization=self.config.gpu_fraction, enforce_eager=False,
-            enable_lora=True, max_lora_rank=8, max_loras=1, seed=42,
-            limit_mm_per_prompt={'image': 16, 'video': 0}, mm_processor_cache_gb=0,
-            enable_prefix_caching=self.config.prefix_enabled,
-            structured_outputs_config={'backend': 'xgrammar', 'disable_any_whitespace': True},
-            mm_processor_kwargs={'size': {'longest_edge': 262144, 'shortest_edge': 65536}},
-            worker_extension_cls='audit_vllm_lora.AuditWorkerExtension')
+        self.processor = AutoProcessor.from_pretrained(
+            base.path, local_files_only=True, trust_remote_code=False,
+        )
+        engine_kwargs: dict[str, Any] = {
+            'model': base.path,
+            'tokenizer': base.path,
+            'dtype': 'bfloat16',
+            'trust_remote_code': False,
+            'max_model_len': self.config.max_model_len,
+            'max_num_seqs': self.config.capacity,
+            'gpu_memory_utilization': self.config.gpu_fraction,
+            'enforce_eager': False,
+            'enable_lora': True,
+            'max_lora_rank': 8,
+            'max_loras': max(1, len(self.adapters)),
+            'seed': 42,
+            'limit_mm_per_prompt': {'image': 16, 'video': 0},
+            'mm_processor_cache_gb': 0,
+            'enable_prefix_caching': self.config.prefix_enabled,
+            'structured_outputs_config': {'backend': 'xgrammar', 'disable_any_whitespace': True},
+            'mm_processor_kwargs': {'size': {'longest_edge': 262144, 'shortest_edge': 65536}},
+        }
+        if self.config.worker_extension_cls:
+            engine_kwargs['worker_extension_cls'] = self.config.worker_extension_cls
+        args = AsyncEngineArgs(**engine_kwargs)
         self.engine = AsyncLLM.from_engine_args(args)
-        self.audit = await self.engine.collective_rpc('audit_shrink_config', timeout=30)
-        if not self.audit or not all(row['split_k_one'] for row in self.audit):
-            self.engine.shutdown()
-            raise RuntimeError('split_k_one_not_active')
+        if self.config.worker_extension_cls:
+            self.audit = await self.engine.collective_rpc('audit_shrink_config', timeout=30)
+            if not self.audit or not all(row['split_k_one'] for row in self.audit):
+                self.engine.shutdown()
+                raise RuntimeError('split_k_one_not_active')
 
     def health(self) -> dict[str, Any]:
-        return {'ready': self.engine is not None, 'mode': self.config.mode,
-                'max_num_seqs': self.config.capacity, 'splitk_audit': self.audit,
-                'prefix_caching': self.config.prefix_enabled,
-                'mm_processor_cache_gb': 0, 'active': self.active,
-                'peak_active': self.peak_active}
+        return {
+            'ready': self.engine is not None,
+            'mode': self.config.mode,
+            'max_num_seqs': self.config.capacity,
+            'splitk_audit': self.audit,
+            'prefix_caching': self.config.prefix_enabled,
+            'mm_processor_cache_gb': 0,
+            'active': self.active,
+            'peak_active': self.peak_active,
+        }
 
     async def generate(self, body: dict[str, Any]) -> AsyncIterator[dict[str, Any]]:
         from vllm import SamplingParams
@@ -162,8 +197,9 @@ class Worker:
         submitted = False
         try:
             adapter_id = select_model(body.get('model'), len(images), self.adapter_kinds)
-            prompt = self.processor.apply_chat_template(messages, tokenize=False,
-                         add_generation_prompt=True, enable_thinking=False)
+            prompt = self.processor.apply_chat_template(
+                messages, tokenize=False, add_generation_prompt=True, enable_thinking=False,
+            )
             source: dict[str, Any] = {'prompt': prompt}
             if images:
                 source['multi_modal_data'] = {'image': images}
@@ -173,7 +209,8 @@ class Worker:
                 if response_format['type'] != 'json_schema':
                     raise ValueError('unsupported_response_format')
                 extra['structured_outputs'] = StructuredOutputsParams(
-                    json=response_format['json_schema']['schema'], disable_any_whitespace=True)
+                    json=response_format['json_schema']['schema'], disable_any_whitespace=True,
+                )
             if body.get('choices'):
                 if response_format:
                     raise ValueError('mutually_exclusive_constraints')
@@ -190,8 +227,10 @@ class Worker:
                     first_count = 0
                     final: Any = None
                     submitted = True
-                    async for partial in self.engine.generate(source, sampling,
-                            request_id=request_id, lora_request=self.adapters.get(adapter_id)):
+                    async for partial in self.engine.generate(
+                        source, sampling, request_id=request_id,
+                        lora_request=self.adapters.get(adapter_id),
+                    ):
                         final = partial
                         if not partial.outputs:
                             continue
@@ -210,16 +249,25 @@ class Worker:
                     if final is None:
                         raise RuntimeError('empty_engine_stream')
                     completed = True
-                    yield {'event': 'completed', 'text': previous,
-                           'finish_reason': final.outputs[0].finish_reason,
-                           'usage': {'prompt_tokens': len(final.prompt_token_ids),
-                           'completion_tokens': count, 'prompt_tokens_details': {
-                           'cached_tokens': getattr(final, 'num_cached_tokens', None)}},
-                           'metrics': {'ttft_ms': (first - started) * 1000 if first else None,
-                           'tpot_ms': (last - first) * 1000 / (count - first_count)
-                           if first and last and count > first_count else None,
-                           'first_chunk_tokens': first_count,
-                           'total_ms': (time.perf_counter() - started) * 1000}}
+                    yield {
+                        'event': 'completed',
+                        'text': previous,
+                        'finish_reason': final.outputs[0].finish_reason,
+                        'usage': {
+                            'prompt_tokens': len(final.prompt_token_ids),
+                            'completion_tokens': count,
+                            'prompt_tokens_details': {
+                                'cached_tokens': getattr(final, 'num_cached_tokens', None),
+                            },
+                        },
+                        'metrics': {
+                            'ttft_ms': (first - started) * 1000 if first else None,
+                            'tpot_ms': (last - first) * 1000 / (count - first_count)
+                            if first and last and count > first_count else None,
+                            'first_chunk_tokens': first_count,
+                            'total_ms': (time.perf_counter() - started) * 1000,
+                        },
+                    }
                 finally:
                     self.active -= 1
         finally:
@@ -233,9 +281,8 @@ def build_app(config: WorkerConfig) -> Any:
     from fastapi import FastAPI, HTTPException, Request
     from starlette.responses import StreamingResponse
 
-    # FastAPI resolves postponed annotations in module globals.
-    globals()['Request'] = Request
     worker = Worker(config)
+    max_body_bytes = 256 * 1024
 
     @asynccontextmanager
     async def lifespan(app: Any) -> AsyncIterator[None]:
@@ -252,19 +299,33 @@ def build_app(config: WorkerConfig) -> Any:
     async def health() -> dict[str, Any]:
         return worker.health()
 
-    @app.post('/v1/generate')
-    async def generate(request: Request) -> Any:
+    async def generate(request: Any) -> Any:
         length = request.headers.get('content-length')
-        if length is None or not length.isdecimal() or int(length) > 256 * 1024:
-            raise HTTPException(413, 'request_body_limit')
-        raw = await request.body()
-        if len(raw) > 256 * 1024:
-            raise HTTPException(413, 'request_body_limit')
+        if length is not None:
+            if not length.isdecimal():
+                raise HTTPException(400, 'invalid_content_length')
+            if int(length) > max_body_bytes:
+                raise HTTPException(413, 'request_body_limit')
+        if hasattr(request, 'stream'):
+            chunks: list[bytes] = []
+            total = 0
+            async for chunk in request.stream():
+                total += len(chunk)
+                if total > max_body_bytes:
+                    raise HTTPException(413, 'request_body_limit')
+                chunks.append(chunk)
+            raw = b''.join(chunks)
+        else:
+            raw = await request.body()
+            if len(raw) > max_body_bytes:
+                raise HTTPException(413, 'request_body_limit')
         try:
             body = json.loads(raw)
+            if type(body) is not dict:
+                raise ValueError('invalid_request_body')
             iterator = worker.generate(body)
             first = await anext(iterator)
-        except (ValueError, KeyError, TypeError) as error:
+        except (ValueError, KeyError, TypeError, OSError) as error:
             raise HTTPException(400, str(error)) from error
         if not body.get('stream', False):
             try:
@@ -289,6 +350,10 @@ def build_app(config: WorkerConfig) -> Any:
 
         return StreamingResponse(stream(), media_type='text/event-stream')
 
+    generate.__annotations__['request'] = Request
+    generate.__annotations__['return'] = Any
+    app.post('/v1/generate')(generate)
+
     return app
 
 
@@ -301,13 +366,20 @@ def main() -> None:
     parser.add_argument('--port', type=int, default=8770)
     parser.add_argument('--max-sequences', type=int, choices=[1, 4, 8], default=4)
     parser.add_argument('--prefix-caching', choices=['on', 'off'], default=None)
+    parser.add_argument('--worker-extension-cls', default=None)
     args = parser.parse_args()
-    config = WorkerConfig(args.mode, args.image_root, port=args.port,
-                          max_sequences=args.max_sequences,
-                          prefix_caching=None if args.prefix_caching is None else
-                          args.prefix_caching == 'on')
-    uvicorn.run(build_app(config), host='127.0.0.1', port=config.port, log_level='info',
-                limit_concurrency=32)
+    config = WorkerConfig(
+        args.mode,
+        args.image_root,
+        port=args.port,
+        max_sequences=args.max_sequences,
+        prefix_caching=None if args.prefix_caching is None else args.prefix_caching == 'on',
+        worker_extension_cls=args.worker_extension_cls,
+    )
+    uvicorn.run(
+        build_app(config), host='127.0.0.1', port=config.port, log_level='info',
+        limit_concurrency=32,
+    )
 
 
 if __name__ == '__main__':

@@ -103,6 +103,8 @@ class ToolExecutor:
             return self._failure(tool, 'circuit_open', 0, started)
         attempts = 1 + (self.policy.retries if tool.retry_safe else 0)
         code = 'error'
+        last_status: str | None = None
+        last_data: dict[str, Any] | None = None
         for attempt in range(1, attempts + 1):
             if not self.slots.acquire(blocking=False):
                 self._release_probe(name, probe)
@@ -122,12 +124,22 @@ class ToolExecutor:
                     raise ValueError('tool_result_must_be_object')
                 if len(json.dumps(data, allow_nan=False).encode()) > self.policy.max_result_bytes:
                     raise ValueError('tool_result_too_large')
-                if data.get('status') in ('timeout', 'failed', 'error'):
+                status = data.get('status')
+                if status == 'timeout':
                     self._record(name, False, probe)
-                    code = data.get('error_code', data['status'])
-                    return ToolResult(name, data['status'], data, code, attempt,
+                    code = data.get('error_code', 'timeout')
+                    return ToolResult(name, 'timeout', data, code, attempt,
                                       (self.clock() - started) * 1000)
-                if data.get('status') == 'rejected':
+                if status in ('failed', 'error'):
+                    code = data.get('error_code', status)
+                    last_status = status
+                    last_data = data
+                    if status == 'failed' and tool.retry_safe and attempt < attempts:
+                        continue
+                    self._record(name, False, probe)
+                    return ToolResult(name, status, data, code, attempt,
+                                      (self.clock() - started) * 1000)
+                if status == 'rejected':
                     self._record(name, True, probe)
                     return ToolResult(name, 'rejected', data, data.get('error_code', 'rejected'),
                                       attempt, (self.clock() - started) * 1000)
@@ -137,17 +149,23 @@ class ToolExecutor:
             except FutureTimeout:
                 cancellation.set()
                 code = 'timeout'
+                last_status = None
+                last_data = None
                 # An uncancellable invocation keeps its worker slot until it actually exits.
                 break
             except (ValueError, KeyError, TypeError):
                 code = 'invalid_tool_payload'
+                last_status = None
+                last_data = None
                 break
             except Exception:
                 code = 'execution_error'
-        if code != 'invalid_tool_payload':
-            self._record(name, False, probe)
-        else:
-            self._release_probe(name, probe)
+                last_status = None
+                last_data = None
+        self._record(name, False, probe)
+        if last_status is not None and last_data is not None:
+            return ToolResult(name, last_status, last_data, code, attempt,
+                              (self.clock() - started) * 1000)
         return self._failure(tool, code, attempt, started)
 
     def _release(self, future: Future[Any]) -> None:
@@ -155,3 +173,9 @@ class ToolExecutor:
 
     def close(self) -> None:
         self.pool.shutdown(wait=False, cancel_futures=True)
+
+    def __enter__(self) -> ToolExecutor:
+        return self
+
+    def __exit__(self, exc_type: Any, exc: Any, tb: Any) -> None:
+        self.close()

@@ -44,8 +44,11 @@ def decode_power_or_two_stage(
     q = np.asarray(quality, dtype=np.float64)
     if mode not in DECODER_MODES:
         raise ValueError(f'unsupported mode: {mode}')
-    if q.ndim != 2 or len(q) != len(g) or len(g) == 0 or budget < 1:
+    if (q.ndim != 2 or g.ndim != 2 or g.shape[1] != 2
+            or len(q) != len(g) or len(g) == 0 or budget < 1):
         raise ValueError('invalid grid, quality field, or budget')
+    if (g[:, 1] <= g[:, 0]).any():
+        raise ValueError('empty interval')
     if not np.isfinite(q).all() or (q < 0.0).any() or (q > 1.0).any():
         raise ValueError('quality field must lie in [0, 1]')
 
@@ -67,14 +70,23 @@ def decode_power_or_two_stage(
         rows.sort(key=lambda r: (-r['score'], r['label'], r['start'], r['stop']))
         return rows
 
-    # Stage 1: precision head from v3_3thresh
+    if top_k_head < 0:
+        raise ValueError(f'top_k_head must be >= 0, got {top_k_head}')
+    if not (0.0 < excl_tau <= 1.0):
+        raise ValueError(f'excl_tau must lie in (0, 1], got {excl_tau}')
+
+    # Stage 1: precision head from v3_3thresh (positive marginal gain only)
     head_pool: list[tuple[float, int, int]] = []
-    for c in range(n_cls):
-        for idx, score in multi_threshold_submodular_decode(g, q[:, c], top_k_head, TAUS, WEIGHTS):
-            head_pool.append((float(score), c, int(idx)))
+    if top_k_head > 0:
+        for c in range(n_cls):
+            for idx, score in multi_threshold_submodular_decode(
+                g, q[:, c], top_k_head, TAUS, WEIGHTS,
+            ):
+                if float(score) > 0.0:
+                    head_pool.append((float(score), c, int(idx)))
     head_pool.sort(key=lambda t: (-t[0], t[1], int(g[t[2], 0]), int(g[t[2], 1])))
     head = head_pool[:top_k_head]
-    floor = min((h[0] for h in head), default=1.0)
+    floor = min((h[0] for h in head if h[0] > 0.0), default=1.0)
     picked_by_cls: dict[int, set[int]] = {c: set() for c in range(n_cls)}
     for _, c, idx in head:
         picked_by_cls[c].add(idx)
@@ -97,16 +109,14 @@ def decode_power_or_two_stage(
                 if idx not in picked_by_cls[c] and score > 0.0:
                     tail_raw.append((float(score), c, int(idx)))
         else:
-            chosen = list(picked_by_cls[c])
+            chosen = set(picked_by_cls[c])
             for _ in range(rem):
-                sub = multi_threshold_submodular_decode(g, field, 1, TAUS, WEIGHTS)
-                if not sub or sub[0][1] <= 0.0:
+                idx = int(np.argmax(field))
+                score = float(field[idx])
+                if score <= 0.0 or idx in chosen:
                     break
-                idx, score = sub[0]
-                if idx in chosen:
-                    break
-                chosen.append(idx)
-                tail_raw.append((float(score), c, int(idx)))
+                chosen.add(idx)
+                tail_raw.append((score, c, idx))
                 field[_tiou_vec(g[idx], g) >= excl_tau] = 0.0
 
     # Strictly monotone tail rescaling < floor so Top-K head order never changes

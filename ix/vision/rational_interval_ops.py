@@ -23,8 +23,16 @@ def build_rational_index(
     """Exact 1D interval-range incidence for tIoU(p, h) >= num / den (0 < num < den)."""
     if num <= 0 or den <= num:
         raise ValueError('expected rational threshold in (0, 1)')
-    x, y = np.asarray(queries, dtype=np.int64).T
-    l, r = np.asarray(grid, dtype=np.int64).T
+    q_arr = np.asarray(queries, dtype=np.int64)
+    g_arr = np.asarray(grid, dtype=np.int64)
+    if q_arr.size == 0:
+        q_arr = q_arr.reshape(0, 2)
+    if g_arr.size == 0:
+        g_arr = g_arr.reshape(0, 2)
+    if q_arr.ndim != 2 or q_arr.shape[1] != 2 or g_arr.ndim != 2 or g_arr.shape[1] != 2:
+        raise ValueError('expected (N, 2) interval arrays')
+    x, y = q_arr.T
+    l, r = g_arr.T
     a, d = y - x, r - l
     if (a <= 0).any() or (d <= 0).any():
         raise ValueError('empty interval')
@@ -39,7 +47,7 @@ def build_rational_index(
         order.append(ids)
         offset += len(ids)
 
-    if len(grid):
+    if len(g_arr):
         low, high = int(l.min()), int(r.max())
         families = ((l == low, x - low), ((r == high) & (l != low), high - y))
         for mask, gap in families:
@@ -101,12 +109,20 @@ def multi_threshold_submodular_decode(
     """Exact CELF lazy-greedy multi-threshold Quality-Anchored Submodular Decoder."""
     g = np.asarray(grid, dtype=np.int64)
     q = np.asarray(quality, dtype=np.float64)
-    lam = np.ones(len(g), dtype=np.float64) if intensity is None else np.asarray(intensity, float)
     if len(thresholds) != len(weights) or any(w <= 0 for w in weights):
         raise ValueError('positive matching weights required')
-    n = len(g)
-    if n == 0 or budget <= 0:
+    if g.size == 0 or budget <= 0:
         return []
+    if g.ndim != 2 or g.shape[1] != 2:
+        raise ValueError('expected (N, 2) interval grid')
+    n = len(g)
+    if q.ndim != 1 or len(q) != n:
+        raise ValueError('quality length mismatch')
+    lam = np.ones(n, dtype=np.float64) if intensity is None else np.asarray(intensity, float)
+    if lam.ndim != 1 or len(lam) != n:
+        raise ValueError('intensity length mismatch')
+    if not np.isfinite(lam).all() or (lam < 0.0).any():
+        raise ValueError('intensity must be finite and non-negative')
     k_bud = min(n, budget)
     # Build exact rational indices & sparse adjacency rows per threshold
     ratios = [Fraction(t).limit_denominator(1000) for t in thresholds]
@@ -115,6 +131,7 @@ def multi_threshold_submodular_decode(
     # Precompute normalized neighborhood edges per candidate
     nbr_h: list[np.ndarray] = []
     nbr_e: list[np.ndarray] = []
+    init_gains: list[float] = []
     row_ranges: list[list[tuple[int, int, int]]] = [[] for _ in range(n)]
     for t_i, idx in enumerate(idxs):
         for q_i, s, e in zip(idx.query, idx.start, idx.end):
@@ -130,15 +147,21 @@ def multi_threshold_submodular_decode(
             h_cat = np.concatenate(hs)
             v_cat = np.concatenate(vs)
             tot = float(v_cat.sum())
-            e_cat = (v_cat / tot) * q[i] if tot > 0 else np.zeros_like(v_cat)
+            if tot > 0.0:
+                e_cat = (v_cat / tot) * q[i]
+                init_gains.append(float(q[i]))
+            else:
+                e_cat = np.zeros_like(v_cat)
+                init_gains.append(0.0)
         else:
             h_cat = np.empty(0, dtype=np.int64)
             e_cat = np.empty(0, dtype=np.float64)
+            init_gains.append(0.0)
         nbr_h.append(h_cat)
         nbr_e.append(e_cat)
 
     best = np.zeros(len(thresholds) * n, dtype=np.float64)
-    heap = [(-float(q[i]), i, 0) for i in range(n)]
+    heap = [(-init_gains[i], i, 0) for i in range(n)]
     heapq.heapify(heap)
     selected: list[tuple[int, float]] = []
     for step in range(k_bud):
@@ -146,7 +169,7 @@ def multi_threshold_submodular_decode(
             _, cand, _ = heapq.heappop(heap)
             h_c, e_c = nbr_h[cand], nbr_e[cand]
             gain = float(np.maximum(e_c - best[h_c], 0.0).sum()) if len(h_c) else 0.0
-            heapq.heappush(heap, (-min(gain, float(q[cand])), cand, step))
+            heapq.heappush(heap, (-min(gain, init_gains[cand]), cand, step))
         neg, winner, _ = heapq.heappop(heap)
         selected.append((winner, float(-neg)))
         h_w, e_w = nbr_h[winner], nbr_e[winner]

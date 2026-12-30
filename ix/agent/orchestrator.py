@@ -15,7 +15,7 @@ from ix.agent.intent import IntentDecision, classify, measurement_payload
 from ix.backends.base import GenerationRequest, GenerationResult, ModelBackend
 from ix.backends.traced import TracedBackend
 from ix.config.schema import AgentProfile
-from ix.config.validation import parse_structured
+from ix.config.validation import parse_structured, validate
 from ix.obs.tracer import Tracer, digest
 from ix.registry.case_registry import CaseRegistry
 from ix.tools.base import ToolContext, ToolResult
@@ -23,11 +23,41 @@ from ix.tools.executor import ToolExecutor
 
 STAGES = ('preflight', 'intent', 'tool_mask', 'tool_loop', 'structured_facts', 'claim_verify',
           'compliance_gate', 'render')
+MODALITY_STATES = ('REQUIRED', 'ATTEMPTED', 'SUCCEEDED', 'EVIDENCE_VALIDATED')
+_MODALITY_TOOLS: dict[str, set[str]] = {
+    'visual': {'inspect_video', 'inspect_video_window'},
+    'knowledge': {'retrieve_medical_knowledge'},
+    'measurement': {'run_measurement_sandbox'},
+}
+_RETRYABLE_STATUSES = frozenset({
+    'failed', 'error', 'timeout', 'execution_error', 'worker_capacity',
+})
 PLAN_SCHEMA = {'type': 'object', 'required': ['calls', 'done'], 'additionalProperties': False,
                'properties': {'done': {'type': 'boolean'}, 'calls': {'type': 'array', 'maxItems': 4,
                'items': {'type': 'object', 'required': ['name', 'arguments'],
                'additionalProperties': False, 'properties': {'name': {'type': 'string'},
                'arguments': {'type': 'object'}}}}}}
+
+
+def _has_validated_evidence(modality: str, row: ToolResult, case_id: str) -> bool:
+    if row.status != 'completed' or type(row.data) is not dict:
+        return False
+    data = row.data
+    if case_id and data.get('case_id', case_id) != case_id:
+        return False
+    if modality == 'visual':
+        obs = data.get('observability')
+        obs_status = obs.get('status') if isinstance(obs, dict) else None
+        if obs_status == 'insufficient_temporal_evidence':
+            return True
+        return bool(data.get('facts')) or obs_status == 'observable'
+    if modality == 'knowledge':
+        return bool(data.get('facts')) or 'references' in data or data.get('outcome') == 'empty'
+    if modality == 'measurement':
+        return bool(data.get('facts')) or data.get('status') in (
+            'completed', 'missing_calibration',
+        )
+    return bool(data.get('facts'))
 
 
 @dataclass(frozen=True)
@@ -44,7 +74,7 @@ class Orchestrator:
     def __init__(self, backend: ModelBackend, tools: ToolExecutor, cases: CaseRegistry,
                  profile: AgentProfile, tracer: Tracer, verifier: AnswerGuard | None = None,
                  compliance: AnswerGuard | None = None, tokenizer: Tokenizer | None = None,
-                 context_max_tokens: int = 8192) -> None:
+                 context_max_tokens: int = 8192, evidence_aware: bool = True) -> None:
         self.backend = TracedBackend(backend, tracer)
         self.tools = tools
         self.cases = cases
@@ -54,6 +84,7 @@ class Orchestrator:
         self.compliance = compliance or ComplianceGate()
         self.tokenizer = tokenizer
         self.context_max_tokens = context_max_tokens
+        self.evidence_aware = evidence_aware
 
     def _context(self, question: str, history: list[dict[str, Any]],
                  facts: list[dict[str, str]]) -> Any:
@@ -191,37 +222,92 @@ class Orchestrator:
         return sorted(result)
 
     @staticmethod
-    def _missing(required: list[str], results: list[ToolResult]) -> list[str]:
-        tools = {'visual': {'inspect_video', 'inspect_video_window'},
-                 'knowledge': {'retrieve_medical_knowledge'},
-                 'measurement': {'run_measurement_sandbox'}}
-        attempted = {row.name for row in results if row.attempts > 0}
-        return [modality for modality in required if not tools[modality] & attempted]
+    def _modality_states(
+        required: list[str],
+        results: list[ToolResult],
+        case_id: str = '',
+    ) -> dict[str, str]:
+        rank = {name: idx for idx, name in enumerate(MODALITY_STATES)}
+        states = {modality: 'REQUIRED' for modality in required}
+        for modality in required:
+            allowed_names = _MODALITY_TOOLS[modality]
+            best = 'REQUIRED'
+            for row in results:
+                if row.name not in allowed_names:
+                    continue
+                if row.attempts > 0 or row.status in _RETRYABLE_STATUSES or row.status in (
+                    'degraded', 'circuit_open',
+                ):
+                    if rank['ATTEMPTED'] > rank[best]:
+                        best = 'ATTEMPTED'
+                if row.status == 'completed':
+                    if rank['SUCCEEDED'] > rank[best]:
+                        best = 'SUCCEEDED'
+                    if _has_validated_evidence(modality, row, case_id):
+                        best = 'EVIDENCE_VALIDATED'
+            states[modality] = best
+        return states
+
+    def _missing(
+        self,
+        required: list[str],
+        results: list[ToolResult],
+        case_id: str = '',
+    ) -> list[str]:
+        if not self.evidence_aware:
+            attempted = {row.name for row in results if row.attempts > 0}
+            return [m for m in required if not _MODALITY_TOOLS[m] & attempted]
+        states = self._modality_states(required, results, case_id)
+        return [m for m in required if states[m] != 'EVIDENCE_VALIDATED']
 
     def _loop(self, request: TurnRequest, state: dict[str, Any]) -> list[ToolResult]:
         results: list[ToolResult] = []
-        seen = set()
+        call_counts: dict[str, int] = {}
+        call_last_status: dict[str, str] = {}
         required = self._required(request, state)
-        state.update(required_modalities=required, missing_required_modalities=required,
-                     planning_trace=[])
+        modality_states = self._modality_states(required, results, request.case_id)
+        state.update(
+            required_modalities=required,
+            missing_required_modalities=required,
+            modality_states=modality_states,
+            evidence_aware=self.evidence_aware,
+            planning_trace=[],
+        )
         if not state['allowed_tools']:
             state['tool_stop_code'] = 'MISSING_REQUIRED_MODALITIES' if required \
                 else 'EVIDENCE_COMPLETE'
             return results
         schema = deepcopy(PLAN_SCHEMA)
-        schema['properties']['calls']['items'] = {'oneOf': [
+        call_schema: dict[str, Any] = {'oneOf': [
             {'type': 'object', 'required': ['name', 'arguments'], 'additionalProperties': False,
              'properties': {'name': {'type': 'string', 'enum': [tool['name']]},
                             'arguments': tool['parameters']}}
             for tool in self.tools.catalog(state['allowed_tools'])]}
+        schema['properties']['calls']['items'] = call_schema
         repairs = 0
         step = 0
         while step < self.profile.tools.max_steps + repairs:
-            missing = self._missing(required, results)
+            modality_states = self._modality_states(required, results, request.case_id)
+            missing = self._missing(required, results, request.case_id)
+            state['modality_states'] = modality_states
             state['missing_required_modalities'] = missing
+            if self.evidence_aware:
+                used_tools = [
+                    r.name for r in results
+                    if r.status in ('completed', 'rejected')
+                    or sum(1 for x in results if x.name == r.name) >= 2
+                ]
+                failed_tools = [
+                    r.name for r in results if r.status in _RETRYABLE_STATUSES
+                ]
+            else:
+                used_tools = [result.name for result in results]
+                failed_tools = []
             context = {'allowed_tools': state['allowed_tools'],
                        'tool_catalog': self.tools.catalog(state['allowed_tools']),
-                       'used_tools': [result.name for result in results],
+                       'used_tools': used_tools,
+                       'failed_tools': failed_tools,
+                       'modality_states': modality_states,
                        'results': [planning_result(result) for result in results[-4:]],
                        'history': list(state['history']), 'case_id': request.case_id,
                        'required_modalities': required, 'missing_required_modalities': missing,
@@ -250,19 +336,21 @@ class Orchestrator:
                 'or inspect_video_window; knowledge requires retrieve_medical_knowledge; '
                 'measurement requires run_measurement_sandbox, not visual observation. '
                 'Do not set done=true or return empty calls until each required modality has '
-                'at least one actual tool execution. An explicit tool failure counts as an '
-                'attempt, never as successful evidence. If completion_repair=true, correct '
-                'the previous premature completion by calling the missing modalities.'},
+                'validated evidence (EVIDENCE_VALIDATED). An explicit tool failure counts only '
+                'as ATTEMPTED, never as validated evidence; retry or use an alternate tool. '
+                'If completion_repair=true, correct premature completion by calling missing '
+                'modalities.'},
                 {'role': 'user', 'content': json.dumps({'question': request.question,
                  **context}, ensure_ascii=False)}), 'plan', 512, context=context)
             entry: dict[str, Any] = {'step': step, 'calls': [], 'done': None,
-                'missing_required_modalities': missing, 'stop_code': None}
+                'missing_required_modalities': missing,
+                'modality_states': dict(modality_states), 'stop_code': None}
             state['planning_trace'].append(entry)
             step += 1
             try:
                 output = self.backend.generate_structured(prompt, schema)
-                plan = parse_structured(output.structured if output.structured is not None
-                                        else output.text, schema)
+                raw_plan = output.structured if output.structured is not None else output.text
+                plan = parse_structured(raw_plan, PLAN_SCHEMA)
                 entry['done'] = plan['done']
                 entry['calls'] = [{'name': call['name'],
                     'arguments_sha256': digest(call['arguments']),
@@ -284,18 +372,50 @@ class Orchestrator:
                 break
             for call in plan['calls']:
                 signature = digest(call)
-                if signature in seen:
+                prior_count = call_counts.get(signature, 0)
+                can_retry_failed = (
+                    self.evidence_aware
+                    and prior_count == 1
+                    and call_last_status.get(signature) in _RETRYABLE_STATUSES
+                )
+                if prior_count > 0 and not can_retry_failed:
+                    state['modality_states'] = self._modality_states(
+                        required, results, request.case_id,
+                    )
+                    state['missing_required_modalities'] = self._missing(
+                        required, results, request.case_id,
+                    )
                     entry['stop_code'] = state['tool_stop_code'] = 'REPEATED_CALL_STOP'
                     return results
-                seen.add(signature)
+                call_counts[signature] = prior_count + 1
                 if call['name'] not in state['allowed_tools']:
-                    results.append(ToolResult(call['name'], 'rejected', error_code='tool_mask'))
+                    res = ToolResult(call['name'], 'rejected', error_code='tool_mask')
+                    call_last_status[signature] = res.status
+                    results.append(res)
                     continue
-                results.append(self.tools.execute(call['name'], call['arguments'],
-                                                   ToolContext(request.case_id, request.question)))
-            state['missing_required_modalities'] = self._missing(required, results)
+                try:
+                    validate(call, call_schema, '$.call')
+                except ValueError:
+                    res = ToolResult(
+                        call['name'], 'rejected', error_code='argument_schema', attempts=0,
+                    )
+                    call_last_status[signature] = res.status
+                    results.append(res)
+                    continue
+                res = self.tools.execute(
+                    call['name'], call['arguments'], ToolContext(request.case_id, request.question)
+                )
+                call_last_status[signature] = res.status
+                results.append(res)
+            state['modality_states'] = self._modality_states(required, results, request.case_id)
+            state['missing_required_modalities'] = self._missing(
+                required, results, request.case_id
+            )
         else:
-            state['missing_required_modalities'] = self._missing(required, results)
+            state['modality_states'] = self._modality_states(required, results, request.case_id)
+            state['missing_required_modalities'] = self._missing(
+                required, results, request.case_id
+            )
             state['tool_stop_code'] = 'MISSING_REQUIRED_MODALITIES' \
                 if state['missing_required_modalities'] else 'STEP_LIMIT'
             if state['planning_trace']:

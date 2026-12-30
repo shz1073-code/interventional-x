@@ -3,8 +3,7 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from contextvars import ContextVar
-from dataclasses import dataclass, field
-import fcntl
+from dataclasses import asdict, dataclass, field
 import hashlib
 import json
 from pathlib import Path
@@ -12,6 +11,11 @@ import threading
 import time
 from typing import Any, Iterator
 import uuid
+
+try:
+    import fcntl as _fcntl
+except ImportError:  # pragma: no cover - non-POSIX platforms
+    _fcntl = None  # type: ignore[assignment]
 
 
 def digest(value: Any) -> str:
@@ -52,18 +56,23 @@ class Tracer:
         token = self.parent.set(span)
         started = time.perf_counter()
         try:
-            yield span
-        except BaseException as error:
-            span.status = 'error'
-            span.attributes['error_type'] = type(error).__name__
-            raise
+            try:
+                yield span
+            except BaseException as error:
+                span.status = 'error'
+                span.attributes['error_type'] = type(error).__name__
+                raise
+            finally:
+                row = {**asdict(span), 'latency_ms': (time.perf_counter() - started) * 1000}
+                serialized = json.dumps(row, ensure_ascii=False, allow_nan=False) + '\n'
+                with self.lock, self.path.open('a', encoding='utf-8') as stream:
+                    if _fcntl is not None:
+                        _fcntl.flock(stream, _fcntl.LOCK_EX)
+                    try:
+                        stream.write(serialized)
+                        stream.flush()
+                    finally:
+                        if _fcntl is not None:
+                            _fcntl.flock(stream, _fcntl.LOCK_UN)
         finally:
-            from dataclasses import asdict
-
-            row = {**asdict(span), 'latency_ms': (time.perf_counter() - started) * 1000}
-            with self.lock, self.path.open('a') as stream:
-                fcntl.flock(stream, fcntl.LOCK_EX)
-                stream.write(json.dumps(row, ensure_ascii=False, allow_nan=False) + '\n')
-                stream.flush()
-                fcntl.flock(stream, fcntl.LOCK_UN)
             self.parent.reset(token)

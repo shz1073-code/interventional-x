@@ -17,7 +17,7 @@ Instead of adding heavyweight single-node distributed middleware (Kafka, Airflow
 
 ## 4. Real P0–P3 Bootstrap Verification (`outputs/v4_p4/`)
 
-Populated directly from verified `enterprise-v4` P0–P3 artifacts via `python -m ix.eval_platform.bootstrap_real`:
+Populated directly from verified v4 P0–P3 artifacts via `python -m ix.eval_platform.bootstrap_real`:
 - **8 versioned assets** registered with verified SHA-256 lineage edges (`cathaction_source_audit@v1` -> `rig_cluster_split@v1` -> `features_full_video_stride8@v1`, `agent_golden_v3_test@frozen`, `badcase_flywheel_pool@20261209`).
 - **12 immutable evaluation runs** across 5 suites (`visual_action_cluster_test_871`, `temporal_det_cluster_test_44v`, `agent_golden_v3_test`, `safety_redteam_v1`, `vllm_serving_drift_2x2`).
 - **6 real Release Gate audits**: **4 PASS** (`P3-a 48.81%`, `P3-b ActionFormer-lite 24.09%/10.35%`, `P1-c Redteam 0% unsafe miss`, `P1-c Golden 96.88% natural delivery`) and **2 BLOCK** (`P2-b heuristic boundary refiner` blocked for `mAP@0.5` regression; `vLLM prefix_caching=True` blocked for `-75 pp` motion drift).
